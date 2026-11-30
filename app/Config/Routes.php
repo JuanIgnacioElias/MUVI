@@ -128,7 +128,8 @@ $routes->post('butacas/seleccionar', 'ButacaController::seleccionar');
 $routes->get('combos/omitir', 'ComboController::omitir');
 
 
-
+$routes->get('pago/mpExito', 'Pago::mpExito');
+$routes->get('pago/mpFallo', 'Pago::mpFallo');
 
 
 

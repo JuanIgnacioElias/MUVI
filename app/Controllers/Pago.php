@@ -51,33 +51,142 @@ class Pago extends BaseController
     public function guardarWeb()
     {
         $metodoPago = $this->request->getPost('metodo_pago');
-        $estado     = ($metodoPago === 'efectivo') ? 'Pendiente' : 'Pagado';
+        $moneda     = $this->request->getPost('moneda') ?? 'ars';
 
         // Obtenemos el total real desde el modelo para evitar manipulación desde el navegador
         $resumen = $this->pagoModel->obtenerResumenDesdeSesion(session());
 
+        if ($resumen['total_redondeado'] <= 0) {
+            return redirect()->back()->with('errors', ['El monto debe ser mayor a 0.']);
+        }
+
+        // Si elige Mercado Pago, va primero a pagar antes de guardar en la base de datos
+        if ($metodoPago === 'mercado pago') {
+            session()->set('mp_moneda_temp', $moneda);
+            return $this->iniciarMercadoPago($resumen);
+        }
+
+        // Si elige Efectivo o Tarjeta, guarda directo como siempre
+        $estado = ($metodoPago === 'efectivo') ? 'Pendiente' : 'Pagado';
+
         $data = [
             'monto'       => $resumen['total_redondeado'],
-            'moneda'      => $this->request->getPost('moneda'),
+            'moneda'      => $moneda,
             'metodo_pago' => $metodoPago,
             'estado'      => $estado,
             'id_usuario'  => (int) session()->get('id') ?: null,
         ];
 
         if ($this->pagoModel->insert($data)) {
-            // Limpiamos el carrito de la sesión tras confirmar el pago
-            session()->remove([
-                'id_funcion', 'id_sala', 'butacas_seleccionadas',
-                'entradas_cantidad', 'entrada_precio_unit', 'entradas_es_4d',
-                'entradas_total', 'combos_seleccionados', 'combos_total'
-            ]);
-
-            session()->setFlashdata('clear_cart', true);
-
+            $this->limpiarSesionCarrito();
             return redirect()->to(base_url('funcion'))->with('success', '¡Su pago ha sido registrado con éxito! Disfrute la función.');
         }
 
         return redirect()->back()->withInput()->with('errors', $this->pagoModel->errors());
+    }
+
+    // =========================================================================
+    // MÉTODOS DE MERCADO PAGO
+    // =========================================================================
+
+    private function iniciarMercadoPago(array $resumen)
+    {
+        $accessToken = env('MP_ACCESS_TOKEN');
+        $items = [];
+
+        if ($resumen['entradas_cant'] > 0) {
+            $pelicula = $resumen['funcion']['pelicula_titulo'] ?? 'Función de Cine';
+            $items[] = [
+                'title'       => "Entradas: {$pelicula} (Butacas: {$resumen['butacas_texto']})",
+                'quantity'    => (int) $resumen['entradas_cant'],
+                'currency_id' => 'ARS',
+                'unit_price'  => (float) $resumen['entrada_unit'],
+            ];
+        }
+
+        if (!empty($resumen['combos'])) {
+            foreach ($resumen['combos'] as $c) {
+                $items[] = [
+                    'title'       => "Combo: {$c['comida']} + {$c['bebida']}",
+                    'quantity'    => (int) $c['cantidad_limpia'],
+                    'currency_id' => 'ARS',
+                    'unit_price'  => (float) $c['precio'],
+                ];
+            }
+        }
+
+        $preferencia = [
+            'items' => $items,
+            'back_urls' => [
+                'success' => base_url('pago/mpExito'),
+                'failure' => base_url('pago/mpFallo'),
+                'pending' => base_url('pago/mpExito'),
+            ],
+        ];
+
+        $client = \Config\Services::curlrequest();
+
+        $response = $client->post('https://mercadopago.com', [
+            'headers' => [
+                'Authorization' => 'Bearer ' . $accessToken,
+                'Content-Type'  => 'application/json',
+            ],
+            'json'        => $preferencia,
+            'http_errors' => false,
+            'verify'      => false,
+        ]);
+
+        $body = json_decode($response->getBody(), true);
+
+        if (isset($body['init_point'])) {
+            return redirect()->to($body['init_point']);
+        }
+
+        return redirect()->back()->with('errors', ['Error de Mercado Pago: ' . ($body['message'] ?? 'No se pudo generar el link')]);
+    }
+
+    public function mpExito()
+    {
+        $status = $this->request->getGet('status');
+
+        if ($status === 'approved' || $status === 'pending') {
+            $resumen = $this->pagoModel->obtenerResumenDesdeSesion(session());
+
+            if ($resumen['total_redondeado'] <= 0) {
+                return redirect()->to(base_url('funcion'));
+            }
+
+            $data = [
+                'monto'       => $resumen['total_redondeado'],
+                'moneda'      => session()->get('mp_moneda_temp') ?? 'ars',
+                'metodo_pago' => 'mercado pago',
+                'estado'      => ($status === 'approved') ? 'Pagado' : 'Pendiente',
+                'id_usuario'  => (int) session()->get('id') ?: null,
+            ];
+
+            if ($this->pagoModel->insert($data)) {
+                $this->limpiarSesionCarrito();
+                return redirect()->to(base_url('funcion'))->with('success', '¡Pago con Mercado Pago aprobado y registrado! Disfrute la función.');
+            }
+        }
+
+        return redirect()->to(base_url('pago'))->with('errors', ['No se pudo verificar el pago.']);
+    }
+
+    public function mpFallo()
+    {
+        return redirect()->to(base_url('pago'))->with('errors', ['El pago en Mercado Pago fue cancelado o rechazado.']);
+    }
+
+    private function limpiarSesionCarrito()
+    {
+        session()->remove([
+            'id_funcion', 'id_sala', 'butacas_seleccionadas',
+            'entradas_cantidad', 'entrada_precio_unit', 'entradas_es_4d',
+            'entradas_total', 'combos_seleccionados', 'combos_total',
+            'mp_moneda_temp'
+        ]);
+        session()->setFlashdata('clear_cart', true);
     }
 
     // =========================================================================
