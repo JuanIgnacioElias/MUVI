@@ -9,8 +9,7 @@ class PagoModel extends Model
     protected $table            = 'pagos';
     protected $primaryKey       = 'id_pago';
     protected $returnType       = 'array';
-    protected $allowedFields    = ['monto', 'moneda', 'metodo_pago', 'estado', 'id_usuario'];
-    protected $useTimestamps    = true;
+    protected $allowedFields    = ['monto', 'moneda', 'metodo_pago', 'estado', 'id_usuario', 'preference_id', 'payment_id'];
 
     protected $validationRules = [
         'monto'       => 'required|numeric',

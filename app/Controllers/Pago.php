@@ -4,6 +4,10 @@ namespace App\Controllers;
 
 use App\Models\PagoModel;
 use CodeIgniter\API\ResponseTrait;
+use MercadoPago\Client\Payment\PaymentClient;
+use MercadoPago\Client\Preference\PreferenceClient;
+use MercadoPago\Exceptions\MPApiException;
+use MercadoPago\MercadoPagoConfig;
 
 class Pago extends BaseController
 {
@@ -14,17 +18,13 @@ class Pago extends BaseController
     public function __construct()
     {
         $this->pagoModel = new PagoModel();
+        MercadoPagoConfig::setAccessToken(env('MP_ACCESS_TOKEN'));
+        MercadoPagoConfig::setRuntimeEnviroment(MercadoPagoConfig::LOCAL);
     }
-
-    // =========================================================================
-    // VISTAS WEB (Control de flujo e Interfaz del Navegador)
-    // =========================================================================
 
     public function index()
     {
-        $session = session();
-
-        // Verificamos si es personal del cine (por rol en sesión o por ?admin=true en la URL)
+        $session        = session();
         $rolUsuario     = $session->get('rol') ?? 'Cliente';
         $esAdminUrl     = $this->request->getGet('admin') === 'true';
         $esPersonalCine = $esAdminUrl || in_array(strtolower($rolUsuario), ['admin', 'administrador', 'empleado', 'boleteria']);
@@ -36,37 +36,30 @@ class Pago extends BaseController
             'resumen'        => $this->pagoModel->obtenerResumenDesdeSesion($session),
         ];
 
-        return view('Pago/index', $data); 
+        return view('Pago/index', $data);
     }
 
     public function nuevo()
     {
-        $data = [
+        return view('Pago/form', [
             'resumen' => $this->pagoModel->obtenerResumenDesdeSesion(session()),
-        ];
-
-        return view('Pago/form', $data);
+        ]);
     }
 
     public function guardarWeb()
     {
         $metodoPago = $this->request->getPost('metodo_pago');
         $moneda     = $this->request->getPost('moneda') ?? 'ars';
-
-        // Obtenemos el total real desde el modelo para evitar manipulación desde el navegador
-        $resumen = $this->pagoModel->obtenerResumenDesdeSesion(session());
+        $resumen    = $this->pagoModel->obtenerResumenDesdeSesion(session());
 
         if ($resumen['total_redondeado'] <= 0) {
             return redirect()->back()->with('errors', ['El monto debe ser mayor a 0.']);
         }
 
-        // Si elige Mercado Pago, va primero a pagar antes de guardar en la base de datos
         if ($metodoPago === 'mercado pago') {
-            session()->set('mp_moneda_temp', $moneda);
-            return $this->iniciarMercadoPago($resumen);
+            return $this->iniciarMercadoPago($resumen, $moneda);
         }
 
-        // Si elige Efectivo o Tarjeta, guarda directo como siempre
         $estado = ($metodoPago === 'efectivo') ? 'Pendiente' : 'Pagado';
 
         $data = [
@@ -79,19 +72,26 @@ class Pago extends BaseController
 
         if ($this->pagoModel->insert($data)) {
             $this->limpiarSesionCarrito();
-            return redirect()->to(base_url('funcion'))->with('success', '¡Su pago ha sido registrado con éxito! Disfrute la función.');
+            return redirect()->to(base_url('funcion'))->with('success', '¡Su pago ha sido registrado con éxito!');
         }
 
         return redirect()->back()->withInput()->with('errors', $this->pagoModel->errors());
     }
 
-    // =========================================================================
-    // MÉTODOS DE MERCADO PAGO
-    // =========================================================================
-
-    private function iniciarMercadoPago(array $resumen)
+    private function iniciarMercadoPago(array $resumen, string $moneda)
     {
-        $accessToken = env('MP_ACCESS_TOKEN');
+        $idPago = $this->pagoModel->insert([
+            'monto'       => $resumen['total_redondeado'],
+            'moneda'      => $moneda,
+            'metodo_pago' => 'mercado pago',
+            'estado'      => 'creado',
+            'id_usuario'  => (int) session()->get('id') ?: null,
+        ]);
+
+        if (!$idPago) {
+            return redirect()->back()->with('errors', $this->pagoModel->errors());
+        }
+
         $items = [];
 
         if ($resumen['entradas_cant'] > 0) {
@@ -115,67 +115,113 @@ class Pago extends BaseController
             }
         }
 
-        $preferencia = [
-            'items' => $items,
-            'back_urls' => [
-                'success' => base_url('pago/mpExito'),
-                'failure' => base_url('pago/mpFallo'),
-                'pending' => base_url('pago/mpExito'),
-            ],
-        ];
+        try {
+            $preferencia = (new PreferenceClient())->create([
+                'items'              => $items,
+                'external_reference' => (string) $idPago,
+                'back_urls'          => [
+                    'success' => site_url('pago/mpExito'),
+                    'failure' => site_url('pago/mpFallo'),
+                    'pending' => site_url('pago/mpPendiente'),
+                ],
+                'auto_return'        => 'approved',
+            ]);
+        } catch (MPApiException $e) {
+            log_message('error', 'MP: ' . json_encode($e->getApiResponse()->getContent()));
+            $this->pagoModel->update($idPago, ['estado' => 'error']);
+            return redirect()->back()->with('errors', ['No se pudo iniciar Mercado Pago. Revisá los logs.']);
+        }
 
-        $client = \Config\Services::curlrequest();
+        $this->pagoModel->update($idPago, ['preference_id' => $preferencia->id]);
+        $this->limpiarSesionCarrito();
 
-        $response = $client->post('https://mercadopago.com', [
-            'headers' => [
-                'Authorization' => 'Bearer ' . $accessToken,
-                'Content-Type'  => 'application/json',
-            ],
-            'json'        => $preferencia,
-            'http_errors' => false,
-            'verify'      => false,
+        return redirect()->to($preferencia->init_point);
+    }
+
+    public function mpExito()     { return $this->volverDeMercadoPago(); }
+    public function mpFallo()     { return $this->volverDeMercadoPago(); }
+    public function mpPendiente() { return $this->volverDeMercadoPago(); }
+
+    private function volverDeMercadoPago()
+    {
+        $paymentId = $this->request->getGet('payment_id');
+
+        if (!$paymentId || $paymentId === 'null') {
+            return redirect()->to(base_url('pago'))->with('errors', ['El pago no se completó.']);
+        }
+
+        $pago = $this->sincronizarPago($paymentId);
+
+        if ($pago === null) {
+            return redirect()->to(base_url('funcion'))->with('errors', ['No pudimos verificar el pago.']);
+        }
+
+        if ($pago['estado'] === 'approved') {
+            return redirect()->to(base_url('funcion'))->with('success', '¡Pago con Mercado Pago aprobado! Disfrute la función.');
+        } elseif (in_array($pago['estado'], ['pending', 'in_process'])) {
+            return redirect()->to(base_url('funcion'))->with('success', 'Tu pago quedó pendiente de acreditación.');
+        }
+
+        return redirect()->to(base_url('pago'))->with('errors', ['El pago fue rechazado. Intentá con otro medio.']);
+    }
+
+    public function webhook()
+    {
+        $tipo   = $this->request->getGet('type');
+        $dataId = $this->request->getGet('data_id');
+
+        if (!$this->firmaValida($dataId)) {
+            return $this->response->setStatusCode(401);
+        }
+
+        if ($tipo === 'payment' && $dataId) {
+            $this->sincronizarPago($dataId);
+        }
+
+        return $this->response->setStatusCode(200);
+    }
+
+    private function sincronizarPago(string $paymentId): ?array
+    {
+        try {
+            $pagoMP = (new PaymentClient())->get((int) $paymentId);
+        } catch (MPApiException $e) {
+            log_message('error', 'MP: no se pudo leer el pago ' . $paymentId);
+            return null;
+        }
+
+        $pagoLocal = $this->pagoModel->find((int) $pagoMP->external_reference);
+        if ($pagoLocal === null) {
+            return null;
+        }
+
+        $this->pagoModel->update($pagoLocal['id_pago'], [
+            'estado'     => $pagoMP->status,
+            'payment_id' => (string) $pagoMP->id,
         ]);
 
-        $body = json_decode($response->getBody(), true);
-
-        if (isset($body['init_point'])) {
-            return redirect()->to($body['init_point']);
-        }
-
-        return redirect()->back()->with('errors', ['Error de Mercado Pago: ' . ($body['message'] ?? 'No se pudo generar el link')]);
+        return $this->pagoModel->find($pagoLocal['id_pago']);
     }
 
-    public function mpExito()
+    private function firmaValida(?string $dataId): bool
     {
-        $status = $this->request->getGet('status');
+        $firma     = $this->request->getHeaderLine('x-signature');
+        $requestId = $this->request->getHeaderLine('x-request-id');
 
-        if ($status === 'approved' || $status === 'pending') {
-            $resumen = $this->pagoModel->obtenerResumenDesdeSesion(session());
-
-            if ($resumen['total_redondeado'] <= 0) {
-                return redirect()->to(base_url('funcion'));
-            }
-
-            $data = [
-                'monto'       => $resumen['total_redondeado'],
-                'moneda'      => session()->get('mp_moneda_temp') ?? 'ars',
-                'metodo_pago' => 'mercado pago',
-                'estado'      => ($status === 'approved') ? 'Pagado' : 'Pendiente',
-                'id_usuario'  => (int) session()->get('id') ?: null,
-            ];
-
-            if ($this->pagoModel->insert($data)) {
-                $this->limpiarSesionCarrito();
-                return redirect()->to(base_url('funcion'))->with('success', '¡Pago con Mercado Pago aprobado y registrado! Disfrute la función.');
-            }
+        $partes = [];
+        foreach (explode(',', $firma) as $par) {
+            [$clave, $valor] = array_pad(explode('=', trim($par), 2), 2, '');
+            $partes[$clave] = $valor;
         }
 
-        return redirect()->to(base_url('pago'))->with('errors', ['No se pudo verificar el pago.']);
-    }
+        if (empty($partes['ts']) || empty($partes['v1'])) {
+            return false;
+        }
 
-    public function mpFallo()
-    {
-        return redirect()->to(base_url('pago'))->with('errors', ['El pago en Mercado Pago fue cancelado o rechazado.']);
+        $manifiesto = "id:{$dataId};request-id:{$requestId};ts:{$partes['ts']};";
+        $esperado   = hash_hmac('sha256', $manifiesto, env('MP_WEBHOOK_SECRET'));
+
+        return hash_equals($esperado, $partes['v1']);
     }
 
     private function limpiarSesionCarrito()
@@ -195,19 +241,13 @@ class Pago extends BaseController
 
     public function apiIndex()
     {
-        $pagos = $this->pagoModel->findAll();
-        return $this->respond($pagos, 200);
+        return $this->respond($this->pagoModel->findAll(), 200);
     }
 
     public function show($id = null)
     {
         $pago = $this->pagoModel->find($id);
-
-        if (!$pago) {
-            return $this->failNotFound('El pago solicitado no existe.');
-        }
-
-        return $this->respond($pago, 200);
+        return $pago ? $this->respond($pago, 200) : $this->failNotFound('El pago solicitado no existe.');
     }
 
     public function create()
@@ -228,25 +268,5 @@ class Pago extends BaseController
             'message' => 'Pago registrado con éxito.',
             'id_pago' => $this->pagoModel->getInsertID()
         ], 201);
-    }
-
-    public function update($id = null)
-    {
-        if (!$this->pagoModel->find($id)) {
-            return $this->failNotFound('No se puede actualizar. El pago no existe.');
-        }
-
-        $data = [
-            'estado' => $this->request->getVar('estado')
-        ];
-
-        if (!$this->pagoModel->update($id, $data)) {
-            return $this->respond(['errors' => $this->pagoModel->errors()], 400);
-        }
-
-        return $this->respond([
-            'status'  => 200,
-            'message' => 'Estado del pago actualizado correctamente.'
-        ], 200);
     }
 }

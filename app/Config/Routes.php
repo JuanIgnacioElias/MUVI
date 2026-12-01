@@ -130,7 +130,8 @@ $routes->get('combos/omitir', 'ComboController::omitir');
 
 $routes->get('pago/mpExito', 'Pago::mpExito');
 $routes->get('pago/mpFallo', 'Pago::mpFallo');
-
+$routes->get('pago/mpPendiente', 'Pago::mpPendiente');
+$routes->post('pago/webhook', 'Pago::webhook');
 
 
 
