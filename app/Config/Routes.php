@@ -42,6 +42,8 @@ $routes->group('cliente', [
     'filter' => 'verificarRol:CLIENTE'
 ], static function ($routes) {
     $routes->get('mi-cuenta', 'ClienteController::index');
+    $routes->get('perfil', 'ClienteController::perfil');
+    $routes->post('perfil', 'ClienteController::actualizarPerfil');
 });
 
 // Compras: cada acción también valida el rol y la propiedad

@@ -145,4 +145,58 @@ class PagoModel extends Model
 
         return $resumen;
     }
+    public function listarConDetalle(?int $idUsuario = null): array
+    {
+        $consulta = $this->db->table('pagos')
+            ->select('pagos.*, users.name AS usuario_nombre, users.last_name AS usuario_apellido, '
+                . 'users.email AS usuario_email, funciones.fecha AS funcion_fecha, '
+                . 'funciones.hora_ingreso AS funcion_hora, salas.nombre AS sala')
+            ->join('users', 'users.id = pagos.id_usuario', 'left')
+            ->join('funciones', 'funciones.id_funcion = pagos.id_funcion', 'left')
+            ->join('salas', 'salas.id_sala = funciones.id_sala', 'left')
+            ->orderBy('pagos.created_at', 'DESC')
+            ->orderBy('pagos.id_pago', 'DESC');
+
+
+        if ($idUsuario !== null) {
+            $consulta->where('pagos.id_usuario', $idUsuario);
+        }
+
+
+        $pagos = $consulta->get()->getResultArray();
+        if ($pagos === []) {
+            return [];
+        }
+
+
+        $combos = $this->db->table('pago_combo')
+            ->whereIn('id_pago', array_column($pagos, 'id_pago'))
+            ->orderBy('id_pago_combo')
+            ->get()
+            ->getResultArray();
+
+
+        $porPago = [];
+        foreach ($combos as $combo) {
+            $porPago[(int) $combo['id_pago']][] = $combo;
+        }
+        foreach ($pagos as &$pago) {
+            $pago['combos'] = $porPago[(int) $pago['id_pago']] ?? [];
+        }
+        unset($pago);
+
+
+        return $pagos;
+    }
+    public function butacasOcupadas(int $idFuncion): array
+    {
+        $filas = $this->db->table('pago_butaca')
+            ->select('asiento')
+            ->where('id_funcion', $idFuncion)
+            ->get()
+            ->getResultArray();
+
+
+        return array_column($filas, 'asiento');
+    }
 }

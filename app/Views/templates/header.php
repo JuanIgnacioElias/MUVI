@@ -10,6 +10,7 @@
 </head>
 <body class="bg-light d-flex flex-column min-vh-100">
 
+
 <header>
 <nav class="navbar navbar-dark bg-dark mb-4">
     <div class="container-fluid px-4 d-flex justify-content-between align-items-center">
@@ -17,11 +18,9 @@
             <img src="<?= base_url('assets/img/MUVILOGAZO.png') ?>" alt="Logo" width="120px" height="65px">
         </a>
         <ul class="nav justify-content-center flex-grow-1 d-none d-md-flex gap-4 m-0 p-0">
-            <li class="nav-item"><a href="<?=site_url('compras')?>" class="nav-link text-white fw-bold custom-nav-link text-uppercase">Compras</a></li>
+            <li class="nav-item"><a href="<?=site_url('compras')?>" class="nav-link text-white fw-bold custom-nav-link text-uppercase">🛒Compras</a></li>
             <li class="nav-item"><a href="<?=site_url('peliculas')?>" class="nav-link text-white fw-bold custom-nav-link text-uppercase">Películas</a></li>
-            <li class="nav-item"><a href="<?=site_url('funcion')?>" class="nav-link text-white fw-bold custom-nav-link text-uppercase">Cartelera</a></li>
-            <li class="nav-item"><a href="<?=site_url('combos')?>" class="nav-link text-white fw-bold custom-nav-link text-uppercase">Combos</a></li>
-            <li class="nav-item"><a href="<?=site_url('pago')?>" class="nav-link text-white fw-bold custom-nav-link text-uppercase">🛒Pago</a></li>
+            <li class="nav-item"><a href="<?=site_url('funcion')?>" class="nav-link text-white fw-bold custom-nav-link text-uppercase">Funciones</a></li>
         </ul><a  
         <div class="d-flex align-items-center text-white">
             <?php if (session()->get('isLoggedIn')): ?>
@@ -34,8 +33,10 @@
             <a href="<?= site_url('/cliente/mi-cuenta') ?>"><img src="<?= base_url('assets/img/userimage.png') ?>" alt="userlogo" width="50px" height="50px"></a>
         </div>
 
+
     </div>
 </nav>
 </header>
+
 
 <div class="container flex-grow-1">

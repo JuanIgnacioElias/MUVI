@@ -15,11 +15,14 @@
 </head>
 <body>
 
+
     <h1>Panel de administración de MUVI</h1>
+
 
     <p>
         Hola, <?= esc(session()->get('name')) ?> <?= esc(session()->get('last_name')) ?>.
     </p>
+
 
     <nav>
         <ul>
@@ -34,19 +37,24 @@
                 </a>
             </li>
             <li>
-                <a href="<?= base_url('empleado/pedidos') ?>">
-                    Consultar pedidos
-                </a>
-            </li>
-            <li>
                 <a href="<?= base_url('/') ?>">Ver la página principal</a>
             </li>
         </ul>
     </nav>
 
+
     <h2>Pagos registrados</h2>
     <?php $pagos = $pagos ?? []; ?>
     <p><?= count($pagos) ?> pago(s) almacenado(s).</p>
+
+
+    <?= view('pagos/tabla_detalle', ['pagos' => $pagos]) ?>
+
+
+    <h2>Pagos registrados</h2>
+    <?php $pagos = $pagos ?? []; ?>
+    <p><?= count($pagos) ?> pago(s) almacenado(s).</p>
+
 
     <div class="tabla-scroll">
         <table class="pagos">
@@ -96,6 +104,7 @@
             </tbody>
         </table>
     </div>
+
 
     <form action="<?= site_url('logout') ?>">
         <button type="submit">Cerrar sesión</button>
