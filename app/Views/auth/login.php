@@ -1,39 +1,52 @@
 <?= view('templates/header') ?>
+<div class="container my-5">
+    <div class="row justify-content-center">
+        <div class="col-md-6 col-lg-5">
+            <!-- Tarjeta contenedora principal -->
+            <div class="card shadow-sm border-0 rounded-3">
+                <div class="card-body p-4 p-sm-5">
+                    <h3 class="card-title text-center mb-4 fw-bold text-primary">Iniciar Sesión</h3>
 
-<div>
-    <div>
-        <div>
-            <h3>Iniciar Sesión</h3>
+                    <!-- Alerta de error -->
+                    <?php if (session()->getFlashdata('error')): ?>
+                        <div class="alert alert-danger rounded-3 small">
+                            <?= esc(session()->getFlashdata('error')) ?>
+                        </div>
+                    <?php endif; ?>
 
-            <?php if (session()->getFlashdata('error')): ?>
-                <div class="alert alert-danger"><?= session()->getFlashdata('error') ?></div>
-            <?php endif; ?>
-            <?php if (session()->getFlashdata('exito')): ?>
-                <div class="alert alert-success"><?= session()->getFlashdata('exito') ?></div>
-            <?php endif; ?>
+                    <!-- Alerta de éxito -->
+                    <?php if (session()->getFlashdata('exito')): ?>
+                        <div class="alert alert-success rounded-3 small">
+                            <?= esc(session()->getFlashdata('exito')) ?>
+                        </div>
+                    <?php endif; ?>
 
-            <!-- 1. Crear un formulario con método POST que envíe los datos a la ruta 'login' -->
-            <form action="<?= base_url('login') ?>" method="post">
-            <?=  csrf_field() ?>
-                <div>
-                    <!-- 1.1 Insertar un campo para el mail -->
-                    <label for="email">Correo electrónico:</label>
-                    <input type="email" name="email" id="email" required>
+                    <!-- Formulario -->
+                    <form action="<?= base_url('login') ?>" method="post">
+                        <?= csrf_field() ?>
+
+                        <div class="mb-3">
+                            <label for="email" class="form-label fw-semibold text-secondary">Correo electrónico</label>
+                            <input type="email" name="email" id="email" class="form-control" value="<?= esc(old('email')) ?>" placeholder="nombre@correo.com" required>
+                        </div>
+
+                        <div class="mb-4">
+                            <label for="password" class="form-label fw-semibold text-secondary">Contraseña</label>
+                            <input type="password" name="password" id="password" class="form-control" placeholder="••••••••" required>
+                        </div>
+
+                        <button type="submit" class="btn btn-primary w-100 py-2 fw-bold mb-3 shadow-sm">Iniciar sesión</button>
+                    </form>
+
+                    <!-- Enlace de redirección -->
+                    <div class="text-center mt-3">
+                        <a href="<?= base_url('register') ?>" class="text-decoration-none small text-muted">
+                            ¿No tenés una cuenta? <span class="text-primary fw-semibold">Registrate</span>
+                        </a>
+                    </div>
                 </div>
-                <div>
-                    <!-- 1.2 Insertar un campo para la contraseña -->
-                    <label for="password">Contraseña:</label>
-                    <input type="password" name="password" id="password" required>
-                </div>
-                    <!-- 1.3 Añadir un botón para enviar el formulario -->
-                    <button type="submit">Iniciar sesión</button>
-            </form>
-            <div>
-                <!-- 2. Añadir un enlace para redirigir a 'register' si el usuario no tiene cuenta -->
-                <a href="<?= base_url('register') ?>">¿No tenés una cuenta? Registrate</a>
             </div>
         </div>
     </div>
 </div>
-
 <?= view('templates/footer') ?>

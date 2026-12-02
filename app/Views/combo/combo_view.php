@@ -76,7 +76,7 @@
                 Seleccionados: <span id="cant">0</span> &nbsp;|&nbsp; Total: <strong>$<span id="total">0</span></strong>
             </div>
             <div style="display: flex; gap: 10px;">
-                <a href="<?= base_url('combos/omitir') ?>" class="btn btn-outline-secondary">Continuar sin combos</a>
+                <a href="<?= base_url('combos/omitir') ?>" class="btn-continuar">Continuar sin combos</a>
                 <button type="submit" id="btn-continuar" class="btn-continuar" disabled>Continuar</button>
             </div>
         </div>
