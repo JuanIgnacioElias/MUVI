@@ -32,7 +32,6 @@
                         <label class="form-label fw-bold">Moneda:</label>
                         <select name="moneda" class="form-select" required>
                             <option value="ars" selected>ars (Pesos Argentinos)</option>
-                            <option value="usd">usd (Dólares)</option>
                         </select>
                     </div>
 
